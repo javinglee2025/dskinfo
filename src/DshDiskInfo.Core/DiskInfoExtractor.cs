@@ -33,9 +33,9 @@ public sealed class DiskInfoExtractor(ISystemChannels channels)
             string serialRaw = d.SerialNumber;
             var pd = SerialParsing.FindPhysicalDiskFor(index, serialRaw, model, pdList);
             string serial = SerialParsing.ResolveDiskSerial(serialRaw, pd);
-            string bus = pd?.BusType ?? "";
-            string media = pd?.MediaType ?? "";
-            if (media.Length == 0) media = d.MediaType;
+            // 总线/介质:MSFT_PhysicalDisk 交叉信息优先,直通形态回退 IOCTL 描述符值
+            string bus = pd?.BusType is { Length: > 0 } pb ? pb : d.BusType;
+            string media = pd?.MediaType is { Length: > 0 } pm ? pm : d.MediaType;
 
             // USB 桥接盘:WMI 只报桥芯片信息,完整模式下尝试 SAT 直通取桥后真实盘体身份
             // (--basic 契约「无需管理员」故跳过;非管理员时通道自动返回 null)
@@ -64,7 +64,7 @@ public sealed class DiskInfoExtractor(ISystemChannels channels)
                 smart = new SmartResult([], null, null, null, null, health, [], null);
             }
 
-            var sources = new List<string> { "win32_diskdrive" };
+            var sources = new List<string> { d.Source };
             sources.AddRange(smart.Sources);
             if (sat != null) sources.Add("scsi_sat_passthrough");
 

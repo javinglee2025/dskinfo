@@ -1,6 +1,6 @@
 # dskinfo
 
-Windows 物理磁盘硬件信息提取的**原生核心**(C# / .NET 10,目标形态 NativeAOT 单文件 `dskinfo.exe`),
+Windows 物理磁盘硬件信息提取的**原生核心**(C# / .NET 10,NativeAOT 单文件 `dskinfo.exe`),
 以**版本化 JSON 契约**对外提供服务——为数据恢复/取证等下游软件提供语言无关的接入点。
 
 `dskinfo --json` 一个子进程、一行 JSON,即得全部磁盘的身份信息与 S.M.A.R.T. 健康数据。
@@ -12,10 +12,15 @@ Windows 物理磁盘硬件信息提取的**原生核心**(C# / .NET 10,目标形
 两者的核心逻辑同源(提取逻辑参考 FileSystemExplorer,经版权方授权以 MIT 发布,见 [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md))。
 ps1 保持零依赖回退形态,本仓向下游提供原生性能与稳定接口。
 
-## 数据通道(多级回退,与源实现一致)
+## 数据通道(多级回退,直通优先)
 
 ```
-Win32_DiskDrive(WMI 基本信息,恒可用)
+身份:IOCTL_STORAGE_QUERY_PROPERTY 直通(免提权,0.2.0 起默认)
+  ├─ \\.\PhysicalDriveN 枚举 + StorageDeviceProperty 描述符(型号/序列号/固件/总线)
+  ├─ NVMe:Identify Controller 协议直通(真实型号/序列号/固件,非 NGUID 形态)
+  ├─ 容量:GET_LENGTH_INFO(精确)→ GET_DRIVE_GEOMETRY_EX(几何对齐,免提权兜底)
+  ├─ 介质:NVMe→SSD;其余按寻道惩罚(SeekPenalty)推断 HDD/SSD
+  └─ WMI Win32_DiskDrive 交叉补充(InterfaceType/Status/PNPDeviceID/精确容量)+ 回退
   ├─ 虚拟盘短路(VHD/VMware 等无真实 SMART,提前返回友好提示)
   ├─ USB 桥身份识别:SCSI SAT 直通 → 桥后真实盘体型号/序列号/固件(需管理员)
   ├─ NVMe:原生健康日志 IOCTL 直通(免提权,含真实通电时间/读写量)
@@ -59,22 +64,26 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-### 发布产物矩阵(v0.1 实测)
+### 发布产物矩阵(v0.2 实测)
 
 | 形态 | 命令 | 体积 | 冷启动 | 状态 |
 |------|------|------|--------|------|
-| 框架依赖 | `dotnet build` | ~0.2MB | ~250ms | ✅ 需已装 .NET 10 |
-| **自包含单文件(分发用)** | `dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true` | ~74MB | ~1s | ✅ 零依赖 |
-| NativeAOT | `dotnet publish -r win-x64 -p:PublishAot=true` | 3.2MB | ~40ms | ⚠️ 见下 |
+| 框架依赖 | `dotnet build` | ~0.2MB | ~250ms | ✅ 开发用,需已装 .NET 10 |
+| **NativeAOT 单文件(分发用)** | `dotnet publish -r win-x64 -p:PublishAot=true -p:DskNoWmi=true` | 2.8MB | ~40ms | ✅ 0.2.0 解锁,纯直通链 |
+| 自包含单文件(WMI 完整回退) | `dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true` | ~74MB | ~1s | ✅ 兼容备选,含全部 WMI 通道 |
 
-### NativeAOT 调研结论(2026-08,.NET 10.0.11 / SDK 10.0.400)
+### NativeAOT:0.2.0 已解锁
 
-`System.Management`(WMI)与 NativeAOT **编译通过但运行时崩溃**:静态类型初始化器在 AOT
-二进制中抛异常(`A type initializer threw an exception`),Win32_DiskDrive 基础查询即失败;
-ILC 在构建期即给出 IL2104/IL3053 裁剪警告。启动 39ms / 3.2MB 的收益诱人,但 WMI 是身份
-通道的根基,**当前不可用**。解锁路径(阶段 3):身份查询改走 `IOCTL_STORAGE_QUERY_PROPERTY`
-(复用 NvmeProbe 的直通代码枚举设备接口),彻底去 WMI 后即可全量 AOT——届时本仓核心
-全部走原生直通,WMI 仅留作非 AOT 形态的兼容通道。
+v0.1 的阻断点是 `System.Management`(WMI)与 NativeAOT 运行时不兼容(静态类型初始化器崩溃,
+ILC 报 IL2104/IL3053)。0.2.0 的阶段 3 完成「身份查询改走 IOCTL 直通」后解绑:
+
+- 身份枚举/描述符/NVMe Identify Controller/几何容量全部走设备 IOCTL(免提权);
+- `-p:DskNoWmi=true` 构建开关剔除 `System.Management` 包与 WMI 通道实现
+  (`WindowsChannels.Wmi.cs` 整文件不参与编译),ILC 零裁剪告警;
+- AOT 形态的通道取舍:身份/USB SAT/NVMe 健康日志/smartctl 不变;`wmi_ata_smart`、
+  `msft_reliability` 与 MSFT 序列号修正链不可用(ATA 盘 SMART 退化到 smartctl 回退,
+  基础健康少一路 WMI Status 输入);
+- 非 AOT 形态(默认构建)保持 WMI 交叉补充与回退,输出质量与 0.1 一致(本机逐字段实测)。
 
 ## 目录结构
 
@@ -85,19 +94,22 @@ dskinfo/
 ├── docs/AUTHORIZATION.md          # FileSystemExplorer 授权声明(移植逻辑的来源授权)
 ├── src/
 │   ├── DshDiskInfo.Core/          # 核心:规则/解析/通道/编排(可测试)
+│   │   ├── Win32/                 #   IOCTL 探针:StorageQueryProbe(身份)/ NvmeProbe / SatProbe
+│   │   ├── Parsing/               #   纯函数解析器:描述符/NVMe Identify/ATA SMART/序列号
+│   │   └── Channels/              #   WindowsChannels(直通优先编排)+ WindowsChannels.Wmi(WMI 兼容通道)
 │   ├── DshDiskInfo.Cli/           # CLI 入口(AssemblyName: dskinfo)
-│   └── DshDiskInfo.Core.Tests/    # xUnit:判定规则、三种解析器、回退链编排
-└── .github/workflows/ci.yml       # 构建 + 测试 + AOT 发布 + 冒烟
+│   └── DshDiskInfo.Core.Tests/    # xUnit:判定规则、四种解析器、回退链编排
+└── .github/workflows/ci.yml       # 构建 + 测试 + AOT/自包含发布 + 冒烟
 ```
 
-## 当前状态(v0.1.0)
+## 当前状态(v0.2.0)
 
-- ✅ 契约 v1(schema + 文档)、判定规则全套移植 + 54 项单元测试全通过
+- ✅ 契约 v1(schema + 文档)、判定规则全套移植 + 69 项单元测试全通过
+- ✅ 身份通道 IOCTL 直通(0.2.0):描述符 + NVMe Identify Controller + 几何容量,免提权;WMI 交叉补充/回退
+- ✅ NativeAOT 单文件解锁(2.8MB,`-p:DskNoWmi=true` 纯直通链),分发产物定型
 - ✅ NVMe 原生健康日志 IOCTL 直通(免提权)、SAT 直通、smartctl 回退
-- ✅ WMI 通道(Win32_DiskDrive / MSFT_PhysicalDisk / root\WMI ATA SMART)
-- ✅ 本机实测:与 dsh-hardware-info ps1 同机逐字段对比,3 盘(NVMe×2 + USB 桥)全部一致
-- ⚠️ MSFT 存储可靠性计数器经 WMI 方法调用(`GetStorageReliabilityCounter`),部分环境可能不可用——失败自动回退,不阻断输出
-- ⚠️ NativeAOT 被 System.Management 运行时兼容性阻断,结论与解锁路径见「构建」节
+- ⚠️ AOT 形态通道取舍:`wmi_ata_smart`/`msft_reliability`/MSFT 序列号修正链不可用
+  (见「NativeAOT:0.2.0 已解锁」);容量为几何对齐值(偏差 ~1e-6)
 
 ## 许可
 

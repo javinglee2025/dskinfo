@@ -11,7 +11,7 @@ if (args.Contains("--help") || args.Contains("-h"))
 }
 if (args.Contains("--version"))
 {
-    Console.WriteLine("dskinfo 0.1.0");
+    Console.WriteLine("dskinfo 0.2.0");
     return 0;
 }
 

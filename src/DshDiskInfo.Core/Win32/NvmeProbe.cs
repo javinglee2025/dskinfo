@@ -9,6 +9,10 @@ namespace DshDiskInfo.Core.Win32;
 /// </summary>
 public static class NvmeProbe
 {
+    private const uint NVME_DATA_TYPE_IDENTIFY = 1;
+    private const uint NVME_DATA_TYPE_LOG_PAGE = 2;
+    private const uint NVME_LOG_ID_SMART_HEALTH = 0x02;
+
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
 
@@ -22,11 +26,21 @@ public static class NvmeProbe
     /// STORAGE_PROTOCOL_SPECIFIC_DATA 覆盖在 STORAGE_PROPERTY_QUERY.AdditionalParameters(偏移 8)处。</summary>
     public static byte[]? QueryHealthLog(uint driveIndex)
     {
+        return QueryProtocolSpecific(driveIndex, NVME_DATA_TYPE_LOG_PAGE, NVME_LOG_ID_SMART_HEALTH, 0, 512);
+    }
+
+    /// <summary>返回 4096 字节 Identify Controller 数据(免提权,实测);失败返回 null。
+    /// ReqValue 为 NVMe Identify 的 CNS 值:1 = 控制器(实测 6=admin opcode 反而返回全零)。</summary>
+    public static byte[]? QueryIdentifyController(uint driveIndex)
+    {
+        return QueryProtocolSpecific(driveIndex, NVME_DATA_TYPE_IDENTIFY, 1, 0, 4096);
+    }
+
+    private static byte[]? QueryProtocolSpecific(uint driveIndex, uint dataType, uint requestValue, uint subValue, uint dataLength)
+    {
         const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x2D1400;
         const uint STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY = 50;
         const uint PROTOCOL_TYPE_NVME = 3;
-        const uint NVME_DATA_TYPE_LOG_PAGE = 2;
-        const uint NVME_LOG_ID_SMART_HEALTH = 0x02;
         const uint OPEN_EXISTING = 3;
         const uint FILE_ATTRIBUTE_NORMAL = 0x80;
         const uint FILE_SHARE_READ_WRITE = 0x03;
@@ -38,11 +52,11 @@ public static class NvmeProbe
             STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY, // PropertyId
             0,                                         // QueryType
             PROTOCOL_TYPE_NVME,                        // ProtocolType
-            NVME_DATA_TYPE_LOG_PAGE,                   // DataType
-            NVME_LOG_ID_SMART_HEALTH,                  // ProtocolDataRequestValue (Log Id)
-            0,                                         // ProtocolDataRequestSubValue
+            dataType,                                  // DataType
+            requestValue,                              // ProtocolDataRequestValue(日志页 Id / Identify CNS)
+            subValue,                                  // ProtocolDataRequestSubValue
             (uint)spsdSize,                            // ProtocolDataOffset
-            512,                                       // ProtocolDataLength
+            dataLength,                                // ProtocolDataLength
             0, 0, 0, 0                                 // FixedProtocolReturnData, SubValue2, SubValue3, Reserved
         };
         for (int i = 0; i < fields.Length; i++)
@@ -63,13 +77,13 @@ public static class NvmeProbe
         uint version = BitConverter.ToUInt32(outBuf, 0);
         uint size = BitConverter.ToUInt32(outBuf, 4);
         if (version != 48 || size != 48) { return null; }
-        // ProtocolDataOffset/Length 在 STORAGE_PROTOCOL_SPECIFIC_DATA 内;日志页相对其起始(偏移 8)放置
+        // ProtocolDataOffset/Length 在 STORAGE_PROTOCOL_SPECIFIC_DATA 内;数据相对其起始(偏移 8)放置
         uint protoOffset = BitConverter.ToUInt32(outBuf, 8 + 16);
         uint protoLength = BitConverter.ToUInt32(outBuf, 8 + 20);
-        if (protoOffset < (uint)spsdSize || protoLength < 512) { return null; }
-        if (returned < 8 + protoOffset + 512) { return null; }
-        byte[] log = new byte[512];
-        Array.Copy(outBuf, (int)(8 + protoOffset), log, 0, 512);
-        return log;
+        if (protoOffset < (uint)spsdSize || protoLength < dataLength) { return null; }
+        if (returned < 8 + protoOffset + dataLength) { return null; }
+        byte[] data = new byte[dataLength];
+        Array.Copy(outBuf, (int)(8 + protoOffset), data, 0, (int)dataLength);
+        return data;
     }
 }

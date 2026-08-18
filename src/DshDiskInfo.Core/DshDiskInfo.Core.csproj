@@ -7,8 +7,18 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
-  <ItemGroup>
+  <!-- AOT 发布形态(dotnet publish -p:DskNoWmi=true):剔除 System.Management 包与
+       WMI 通道实现(WindowsChannels.Wmi.cs),身份/SMART 直通链不受影响 -->
+  <PropertyGroup Condition="'$(DskNoWmi)' == 'true'">
+    <DefineConstants>$(DefineConstants);DSK_NO_WMI</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DskNoWmi)' != 'true'">
     <PackageReference Include="System.Management" Version="10.0.*" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DskNoWmi)' == 'true'">
+    <Compile Remove="Channels\WindowsChannels.Wmi.cs" />
   </ItemGroup>
 
 </Project>

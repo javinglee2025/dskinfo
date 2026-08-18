@@ -23,13 +23,13 @@
 |------|------|------|------|
 | `device_id` | string | — | Windows 设备路径,如 `\\.\PhysicalDrive0` |
 | `index` | integer | — | PhysicalDrive 编号 |
-| `model` | string | — | 型号(USB 桥接盘为 SAT 直穿后的真实盘体型号,若命中) |
+| `model` | string | — | 型号(直通形态为描述符 VendorId+ProductId 拼接,与 WMI 拼法一致;USB 桥接盘为 SAT 直穿后的真实盘体型号,若命中;NVMe 为 Identify Controller 型号) |
 | `serial_number` | string | — | 序列号(见下方解析优先级) |
 | `firmware_revision` | string | — | 固件版本 |
-| `interface_type` | string | — | Win32_DiskDrive.InterfaceType(`IDE`/`SCSI`/`USB` 等,常不可靠) |
-| `bus_type` | string | — | MSFT_PhysicalDisk.BusType(`NVMe`/`SATA`/`USB`/`RAID`/`SAS`/`File Backed Virtual` 等);获取失败为 `""` |
-| `media_type` | string | — | 介质类型(`HDD`/`SSD`/`Unspecified` 等) |
-| `capacity_bytes` | integer | 字节 | 总容量 |
+| `interface_type` | string | — | Win32_DiskDrive.InterfaceType(`IDE`/`SCSI`/`USB` 等,常不可靠);直通独占形态(AOT)无此来源,为 `""`,以 `bus_type` 为准 |
+| `bus_type` | string | — | 物理总线(`NVMe`/`SATA`/`USB`/`RAID`/`SAS`/`File Backed Virtual` 等);MSFT_PhysicalDisk 优先,直通描述符兜底;获取失败为 `""` |
+| `media_type` | string | — | 介质类型(`HDD`/`SSD`/`Unspecified` 等);MSFT_PhysicalDisk 优先,直通形态按 NVMe→SSD / 寻道惩罚推断 |
+| `capacity_bytes` | integer | 字节 | 总容量;WMI 形态为精确值,直通独占形态(AOT)为几何对齐值(按柱面取整,略大于精确值,~1e-6 相对偏差) |
 | `health_status` | enum | — | `Good` \| `Warning` \| `Bad` \| `Unknown`,取多通道最差值 |
 | `temperature_celsius` | integer \| null | °C | 温度(15..120 视为有效) |
 | `power_on_hours` | integer \| null | 小时 | 通电时间(NVMe 为真实值;ATA 为属性 9 原始值,单位随厂商) |
@@ -58,16 +58,23 @@
 
 | 标识 | 通道 | 权限 |
 |------|------|------|
-| `win32_diskdrive` | WMI 基本信息(恒在) | 无需管理员 |
+| `storage_query_property` | IOCTL_STORAGE_QUERY_PROPERTY 身份直通(枚举/描述符/NVMe Identify Controller/几何容量,0.2.0 起默认优先) | 无需管理员 |
+| `win32_diskdrive` | WMI 基本信息(直通形态不可用时回退) | 无需管理员 |
 | `scsi_sat_passthrough` | USB 桥 SCSI SAT 直穿身份识别 | 需管理员(失败自动跳过) |
 | `wmi_ata_smart` | root\WMI ATA SMART 512 字节原始属性 | 通常需管理员 |
 | `nvme_ioctl` | NVMe 原生健康日志 IOCTL 直通 | **无需管理员** |
 | `msft_reliability` | MSFT 存储可靠性计数器 | 通常需管理员 |
 | `smartctl` | smartctl.exe(`-d sat`/`-d nvme` 回退) | 视通道而定 |
 
+`data_sources[0]` 即身份来源(`storage_query_property` 或 `win32_diskdrive`)。
+`storage_query_property` 形态下,NVMe 盘的 `serial_number`/`model`/`firmware_revision`
+来自 Identify Controller 协议直通(真实值,非 NGUID 编码形态);AOT 发布形态
+(`-p:DskNoWmi=true`)剔除全部 WMI 通道,仅保留直通链 + smartctl。
+
 ## 序列号解析优先级
 
 `AdapterSerialNumber`(剥离尾部 ` _NNNN` 控制器号)→ `FruId` → `SerialNumber`(NGUID 形态尝试解码)→ Win32_DiskDrive 兜底。
+直通形态下 NVMe 盘在进入该链之前已由 Identify Controller 直通替换为真实序列号(等价于链路最优结果)。
 
 ## 退出码
 
@@ -75,7 +82,7 @@
 |----|------|
 | `0` | 正常完成(**含**空盘列表、部分盘 SMART 失败——盘级问题见 `disks[].error`) |
 | `1` | 未捕获错误(进程崩溃级) |
-| `3` | 环境不可用(非 Windows、WMI 基础查询被拒/不可用) |
+| `3` | 环境不可用(非 Windows;含 WMI 的形态下直通与 WMI 均不可用。AOT 形态无 WMI,直通空枚举按 `0` 正常输出空列表) |
 
 ## 编码与格式
 

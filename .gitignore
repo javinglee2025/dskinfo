@@ -16,3 +16,7 @@ publish/
 *.user
 publish/
 publish-sc/
+
+# 阶段验证基线与 AOT 产物(本地)
+.baseline/
+publish-aot/

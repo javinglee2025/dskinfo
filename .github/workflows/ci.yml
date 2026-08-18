@@ -22,19 +22,27 @@ jobs:
       - name: Test
         run: dotnet test -c Release --no-build
 
-      - name: Publish self-contained single-file (分发产物)
+      - name: Publish self-contained single-file (WMI 完整回退,兼容备选)
         run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 
       - name: Smoke test (envelope schema_version)
         run: ./publish/dskinfo.exe | python -c "import json,sys; d=json.load(sys.stdin); assert d['schema_version']==1 and isinstance(d['disks'],list); print('disks:', len(d['disks']))"
 
-      # AOT 调研(非阻断):System.Management 在 AOT 运行时崩溃,详见 README「NativeAOT 调研结论」
-      - name: NativeAOT research build (known-broken, continue-on-error)
-        continue-on-error: true
-        run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 -p:PublishAot=true -o publish-aot
+      # 分发产物:NativeAOT 单文件(阶段 3 解锁:身份直通去 WMI,-p:DskNoWmi=true 剔除 System.Management)
+      - name: Publish NativeAOT single-file (分发产物)
+        run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 -p:PublishAot=true -p:DskNoWmi=true -o publish-aot
 
-      - name: Upload artifact
+      - name: Smoke test AOT (envelope schema_version)
+        run: ./publish-aot/dskinfo.exe | python -c "import json,sys; d=json.load(sys.stdin); assert d['schema_version']==1 and isinstance(d['disks'],list); print('disks:', len(d['disks']))"
+
+      - name: Upload AOT artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dskinfo-win-x64
+          name: dskinfo-win-x64-aot
+          path: publish-aot/dskinfo.exe
+
+      - name: Upload self-contained artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dskinfo-win-x64-sc
           path: publish/dskinfo.exe
