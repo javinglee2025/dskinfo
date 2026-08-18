@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>dskinfo</AssemblyName>
+    <RootNamespace>DshDiskInfo.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Version>0.1.0</Version>
+    <!-- AOT 仅发布期启用:dotnet publish -r win-x64 /p:PublishAot=true(避免常规构建拉取 NativeAOT 运行时包) -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DshDiskInfo.Core\DshDiskInfo.Core.csproj" />
+  </ItemGroup>
+
+</Project>

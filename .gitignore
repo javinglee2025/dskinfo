@@ -1,0 +1,16 @@
+# 本地 .NET SDK(项目内自包含安装,不入库)
+.dotnet/
+dotnet-sdk.zip
+dotnet-install.ps1
+
+# 构建产物
+bin/
+obj/
+artifacts/
+publish/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user

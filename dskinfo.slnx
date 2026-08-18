@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DshDiskInfo.Cli/DshDiskInfo.Cli.csproj" />
+    <Project Path="src/DshDiskInfo.Core.Tests/DshDiskInfo.Core.Tests.csproj" />
+    <Project Path="src/DshDiskInfo.Core/DshDiskInfo.Core.csproj" />
+  </Folder>
+</Solution>

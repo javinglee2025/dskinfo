@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test-publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build -c Release
+
+      - name: Test
+        run: dotnet test -c Release --no-build
+
+      - name: Publish NativeAOT
+        run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 /p:PublishAot=true -o publish
+
+      - name: Smoke test (envelope schema_version)
+        run: ./publish/dskinfo.exe | python -c "import json,sys; d=json.load(sys.stdin); assert d['schema_version']==1 and isinstance(d['disks'],list); print('disks:', len(d['disks']))"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dskinfo-win-x64
+          path: publish/dskinfo.exe

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/javinglee2025/dskinfo/schema/disk-info.v1.json",
+  "title": "dskinfo disk info envelope v1",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "disks"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "disks": { "type": "array", "items": { "$ref": "#/$defs/disk" } }
+  },
+  "$defs": {
+    "health_status": { "enum": ["Good", "Warning", "Bad", "Unknown"] },
+    "attr_status": { "enum": ["Good", "Warning", "Bad"] },
+    "disk": {
+      "type": "object",
+      "required": [
+        "device_id", "index", "model", "serial_number", "firmware_revision",
+        "interface_type", "bus_type", "media_type", "capacity_bytes",
+        "health_status", "temperature_celsius", "power_on_hours",
+        "total_bytes_written", "total_bytes_read", "attributes",
+        "failure_predicted", "is_virtual_disk", "data_sources", "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "device_id": { "type": "string", "pattern": "^\\\\\\\\\\.\\\\PhysicalDrive[0-9]+$" },
+        "index": { "type": "integer", "minimum": 0 },
+        "model": { "type": "string" },
+        "serial_number": { "type": "string" },
+        "firmware_revision": { "type": "string" },
+        "interface_type": { "type": "string" },
+        "bus_type": { "type": "string" },
+        "media_type": { "type": "string" },
+        "capacity_bytes": { "type": "integer", "minimum": 0 },
+        "health_status": { "$ref": "#/$defs/health_status" },
+        "temperature_celsius": { "type": ["integer", "null"], "minimum": 0, "maximum": 120 },
+        "power_on_hours": { "type": ["integer", "null"], "minimum": 0 },
+        "total_bytes_written": { "type": ["integer", "null"], "minimum": 0 },
+        "total_bytes_read": { "type": ["integer", "null"], "minimum": 0 },
+        "attributes": { "type": "array", "items": { "$ref": "#/$defs/attribute" } },
+        "failure_predicted": { "type": "boolean" },
+        "is_virtual_disk": { "type": "boolean" },
+        "data_sources": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "attribute": {
+      "type": "object",
+      "required": ["id", "name", "raw_value", "current", "worst", "threshold", "is_critical", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 1, "maximum": 255 },
+        "name": { "type": "string" },
+        "raw_value": { "type": "integer", "minimum": 0 },
+        "current": { "type": "integer", "minimum": 0 },
+        "worst": { "type": "integer", "minimum": 0 },
+        "threshold": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "is_critical": { "type": "boolean" },
+        "status": { "$ref": "#/$defs/attr_status" }
+      }
+    }
+  }
+}
