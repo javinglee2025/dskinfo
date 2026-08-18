@@ -13,6 +13,7 @@ sealed class FakeChannels : ISystemChannels
 {
     public List<Win32DiskDrive> Disks { get; set; } = [];
     public List<PhysicalDiskInfo> Pds { get; set; } = [];
+    public IReadOnlyList<SmartAttribute>? AtaDirectResult { get; set; }
     public IReadOnlyList<SmartAttribute>? AtaResult { get; set; }
     public NvmeSmart? NvmeResult { get; set; }
     public MsftCounter? MsftResult { get; set; }
@@ -23,6 +24,7 @@ sealed class FakeChannels : ISystemChannels
 
     public IReadOnlyList<Win32DiskDrive> QueryDisks() { Calls.Add("disks"); return Disks; }
     public IReadOnlyList<PhysicalDiskInfo> QueryPhysicalDisks() { Calls.Add("pds"); return Pds; }
+    public IReadOnlyList<SmartAttribute>? QueryAtaSmartDirect(int index) { Calls.Add("ataDirect"); return AtaDirectResult; }
     public IReadOnlyList<SmartAttribute>? QueryAtaSmart(string? serial) { Calls.Add("ata"); return AtaResult; }
     public MsftCounter? QueryReliabilityCounters(PhysicalDiskInfo? pd) { Calls.Add("msft"); return MsftResult; }
     public SatIdentity? QuerySatIdentity(int index) { Calls.Add("sat"); return SatResult; }
@@ -98,6 +100,27 @@ public class OrchestratorTests
     }
 
     [Fact]
+    public void AtaDisk_DirectPassthroughFirst_WmiNotCalled()
+    {
+        var ch = new FakeChannels { AtaDirectResult = Attrs(Attr(5, 0), Attr(194, 36)) };
+        var r = SmartOrchestrator.Collect(AtaDisk, 1, AtaDisk.PnpDeviceId, "SATA", null, noSmartctl: true, null, ch);
+        Assert.Equal(["ata_pass_through"], r.Sources.ToArray());
+        Assert.Contains("ataDirect", ch.Calls);
+        Assert.DoesNotContain("ata", ch.Calls); // 直通命中后不再走 WMI
+        Assert.Equal(36, r.Temp);
+    }
+
+    [Fact]
+    public void AtaDisk_DirectFails_FallsBackToWmi()
+    {
+        var ch = new FakeChannels { AtaDirectResult = null, AtaResult = Attrs(Attr(194, 35)) };
+        var r = SmartOrchestrator.Collect(AtaDisk, 1, AtaDisk.PnpDeviceId, "SATA", null, noSmartctl: true, null, ch);
+        Assert.Contains("ataDirect", ch.Calls);
+        Assert.Contains("ata", ch.Calls);
+        Assert.Equal(["wmi_ata_smart"], r.Sources.ToArray());
+    }
+
+    [Fact]
     public void AtaDisk_UsesWmiAtaChannel()
     {
         var ch = new FakeChannels { AtaResult = Attrs(Attr(5, 0), Attr(194, 35)) };
@@ -130,7 +153,7 @@ public class OrchestratorTests
         var r3 = SmartOrchestrator.Collect(AtaDisk, 1, AtaDisk.PnpDeviceId, "SATA", null, noSmartctl: true, null, ch);
         Assert.Null(r3.Sources.FirstOrDefault());
         Assert.Empty(r3.Sources);
-        Assert.Equal("无法获取 S.M.A.R.T. 数据(WMI/MSFT/smartctl 通道均失败,磁盘可能不支持或需要管理员权限)", r3.Error);
+        Assert.Equal("无法获取 S.M.A.R.T. 数据(直通/WMI/MSFT/smartctl 通道均失败,磁盘可能不支持或需要管理员权限)", r3.Error);
         Assert.Equal(HealthStatus.Good, r3.Health); // Status OK → Good
         Assert.Contains("smartctl", ch.Calls);      // 上一次调用记录仍在
     }

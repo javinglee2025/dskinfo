@@ -44,14 +44,24 @@ public static class SmartOrchestrator
         var sources = new List<string>();
         var msftHealth = HealthStatus.Unknown;
 
-        // ATA/SATA:先走 root\WMI 原始属性(IOCTL ATA PASS THROUGH 的等价物)
+        // ATA/SATA:IOCTL 直通(SCSI SAT ATA PASS-THROUGH,免 WMI、按盘寻址无序列号匹配歧义)
+        // → root\WMI 原始属性(直通失败回退)
         if (!isNvme)
         {
-            var wmiAttrs = channels.QueryAtaSmart(disk.SerialNumber);
-            if (wmiAttrs != null && wmiAttrs.Count > 0)
+            var directAttrs = channels.QueryAtaSmartDirect(index);
+            if (directAttrs != null && directAttrs.Count > 0)
             {
-                attrs.AddRange(wmiAttrs);
-                sources.Add("wmi_ata_smart");
+                attrs.AddRange(directAttrs);
+                sources.Add("ata_pass_through");
+            }
+            else
+            {
+                var wmiAttrs = channels.QueryAtaSmart(disk.SerialNumber);
+                if (wmiAttrs != null && wmiAttrs.Count > 0)
+                {
+                    attrs.AddRange(wmiAttrs);
+                    sources.Add("wmi_ata_smart");
+                }
             }
         }
 
@@ -108,7 +118,7 @@ public static class SmartOrchestrator
         if (attrs.Count == 0)
         {
             health = baseHealth;
-            error = "无法获取 S.M.A.R.T. 数据(WMI/MSFT/smartctl 通道均失败,磁盘可能不支持或需要管理员权限)";
+            error = "无法获取 S.M.A.R.T. 数据(直通/WMI/MSFT/smartctl 通道均失败,磁盘可能不支持或需要管理员权限)";
         }
         else
         {

@@ -9,7 +9,7 @@
     <AssemblyName>dskinfo</AssemblyName>
     <RootNamespace>DshDiskInfo.Cli</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <!-- AOT 仅发布期启用:dotnet publish -r win-x64 -p:PublishAot=true -p:DskNoWmi=true(避免常规构建拉取 NativeAOT 运行时包;DskNoWmi 剔除 WMI 通道) -->
   </PropertyGroup>
 

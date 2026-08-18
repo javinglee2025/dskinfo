@@ -61,15 +61,17 @@
 | `storage_query_property` | IOCTL_STORAGE_QUERY_PROPERTY 身份直通(枚举/描述符/NVMe Identify Controller/几何容量,0.2.0 起默认优先) | 无需管理员 |
 | `win32_diskdrive` | WMI 基本信息(直通形态不可用时回退) | 无需管理员 |
 | `scsi_sat_passthrough` | USB 桥 SCSI SAT 直穿身份识别 | 需管理员(失败自动跳过) |
-| `wmi_ata_smart` | root\WMI ATA SMART 512 字节原始属性 | 通常需管理员 |
+| `ata_pass_through` | ATA SMART 直通(SCSI SAT ATA PASS-THROUGH 读属性/阈值扇区,0.3.0 起优先于 WMI,按盘寻址) | 需管理员(失败自动跳过) |
+| `wmi_ata_smart` | root\WMI ATA SMART 512 字节原始属性(直通失败回退) | 通常需管理员 |
 | `nvme_ioctl` | NVMe 原生健康日志 IOCTL 直通 | **无需管理员** |
 | `msft_reliability` | MSFT 存储可靠性计数器 | 通常需管理员 |
 | `smartctl` | smartctl.exe(`-d sat`/`-d nvme` 回退) | 视通道而定 |
 
 `data_sources[0]` 即身份来源(`storage_query_property` 或 `win32_diskdrive`)。
 `storage_query_property` 形态下,NVMe 盘的 `serial_number`/`model`/`firmware_revision`
-来自 Identify Controller 协议直通(真实值,非 NGUID 编码形态);AOT 发布形态
-(`-p:DskNoWmi=true`)剔除全部 WMI 通道,仅保留直通链 + smartctl。
+来自 Identify Controller 协议直通(真实值,非 NGUID 编码形态)。AOT 发布形态
+(`-p:DskNoWmi=true`)剔除全部 WMI 通道,保留直通链(身份/NVMe/ATA SMART/SAT)+ smartctl;
+`wmi_ata_smart`/`msft_reliability` 仅存在于含 WMI 的形态(直通失败时的回退)。
 
 ## 序列号解析优先级
 

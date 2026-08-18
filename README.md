@@ -25,7 +25,8 @@ ps1 保持零依赖回退形态,本仓向下游提供原生性能与稳定接口
   ├─ USB 桥身份识别:SCSI SAT 直通 → 桥后真实盘体型号/序列号/固件(需管理员)
   ├─ NVMe:原生健康日志 IOCTL 直通(免提权,含真实通电时间/读写量)
   │        → MSFT 存储可靠性计数器 → smartctl(-d nvme)
-  └─ ATA:root\WMI ATA SMART 512 字节原始属性 → MSFT 计数器 → smartctl(-d sat)
+  └─ ATA:ATA PASS-THROUGH(16) 直通读 SMART 属性/阈值扇区(需管理员,0.3.0 起)
+           → root\WMI ATA SMART 原始属性 → MSFT 计数器 → smartctl(-d sat)
 ```
 
 ## 快速开始
@@ -80,9 +81,9 @@ ILC 报 IL2104/IL3053)。0.2.0 的阶段 3 完成「身份查询改走 IOCTL 直
 - 身份枚举/描述符/NVMe Identify Controller/几何容量全部走设备 IOCTL(免提权);
 - `-p:DskNoWmi=true` 构建开关剔除 `System.Management` 包与 WMI 通道实现
   (`WindowsChannels.Wmi.cs` 整文件不参与编译),ILC 零裁剪告警;
-- AOT 形态的通道取舍:身份/USB SAT/NVMe 健康日志/smartctl 不变;`wmi_ata_smart`、
-  `msft_reliability` 与 MSFT 序列号修正链不可用(ATA 盘 SMART 退化到 smartctl 回退,
-  基础健康少一路 WMI Status 输入);
+- AOT 形态的通道取舍:身份/USB SAT/NVMe 健康日志/ATA SMART 直通/smartctl 不变
+  (0.3.0 起 ATA SMART 亦走 `ata_pass_through` 直通,不再依赖 smartctl 兜底);
+  `wmi_ata_smart`、`msft_reliability` 与 MSFT 序列号修正链不可用,基础健康少一路 WMI Status 输入;
 - 非 AOT 形态(默认构建)保持 WMI 交叉补充与回退,输出质量与 0.1 一致(本机逐字段实测)。
 
 ## 目录结构
@@ -102,14 +103,18 @@ dskinfo/
 └── .github/workflows/ci.yml       # 构建 + 测试 + AOT/自包含发布 + 冒烟
 ```
 
-## 当前状态(v0.2.0)
+## 当前状态(v0.3.0)
 
-- ✅ 契约 v1(schema + 文档)、判定规则全套移植 + 69 项单元测试全通过
+- ✅ 契约 v1(schema + 文档)、判定规则全套移植 + 74 项单元测试全通过
 - ✅ 身份通道 IOCTL 直通(0.2.0):描述符 + NVMe Identify Controller + 几何容量,免提权;WMI 交叉补充/回退
+- ✅ ATA SMART 直通(0.3.0,阶段 4):SCSI SAT ATA PASS-THROUGH(16) 读属性/阈值扇区,
+      直通优先于 root\WMI;AOT 形态下 ATA 盘 SMART 免 smartctl
 - ✅ NativeAOT 单文件解锁(2.8MB,`-p:DskNoWmi=true` 纯直通链),分发产物定型
 - ✅ NVMe 原生健康日志 IOCTL 直通(免提权)、SAT 直通、smartctl 回退
-- ⚠️ AOT 形态通道取舍:`wmi_ata_smart`/`msft_reliability`/MSFT 序列号修正链不可用
-  (见「NativeAOT:0.2.0 已解锁」);容量为几何对齐值(偏差 ~1e-6)
+- ✅ 管理员实测(0.3.0):两形态逐盘一致;USB 桥盘 SAT 穿桥真实盘体 + ATA SMART 17 属性;
+      VHD 虚拟盘判定 `is_virtual_disk=true`
+- ⚠️ AOT 形态通道取舍:`msft_reliability` 与 MSFT 序列号修正链不可用
+  (直通链已覆盖其余场景);容量为几何对齐值(偏差 ~1e-6)
 
 ## 许可
 

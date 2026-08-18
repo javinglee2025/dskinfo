@@ -39,6 +39,7 @@ public interface ISystemChannels
 {
     IReadOnlyList<Win32DiskDrive> QueryDisks();
     IReadOnlyList<PhysicalDiskInfo> QueryPhysicalDisks();
+    IReadOnlyList<SmartAttribute>? QueryAtaSmartDirect(int index);
     IReadOnlyList<SmartAttribute>? QueryAtaSmart(string? serial);
     MsftCounter? QueryReliabilityCounters(PhysicalDiskInfo? pd);
     SatIdentity? QuerySatIdentity(int index);
@@ -83,6 +84,19 @@ public sealed partial class WindowsChannels : ISystemChannels
     }
 
     public SatIdentity? QuerySatIdentity(int index) => SatProbe.Query(index);
+
+    /// <summary>ATA SMART 直通(SCSI SAT ATA PASS-THROUGH,需管理员;免 WMI,AOT 形态可用)。</summary>
+    public IReadOnlyList<SmartAttribute>? QueryAtaSmartDirect(int index)
+    {
+        byte[]? data = AtaSmartProbe.QuerySmartData(index);
+        if (data == null)
+        {
+            V($"ATA SMART 直通通道失败: PhysicalDrive{index} 未返回属性扇区(非管理员或非 ATA 通道)");
+            return null;
+        }
+        byte[]? thresholds = AtaSmartProbe.QueryThresholds(index);
+        return AtaSmartSector.Parse(data, thresholds);
+    }
 
     public NvmeSmart? QueryNvmeNative(int index)
     {
