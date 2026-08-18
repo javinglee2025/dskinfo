@@ -22,6 +22,8 @@ public sealed record Win32DiskDrive
     public string PnpDeviceId { get; init; } = "";
     /// <summary>IOCTL 描述符总线类型(STORAGE_BUS_TYPE 显示名);WMI 形态为 ""。</summary>
     public string BusType { get; init; } = "";
+    /// <summary>容量为几何对齐近似值(仅非提权且无精确直通源时;NSZE/IDENTIFY/GET_LENGTH 均为精确)。</summary>
+    public bool CapacityIsApproximate { get; init; }
     /// <summary>身份来源标识:storage_query_property(IOCTL 直通)或 win32_diskdrive(WMI)。</summary>
     public string Source { get; init; } = "win32_diskdrive";
 }

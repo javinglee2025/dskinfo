@@ -36,6 +36,13 @@ public static class NvmeProbe
         return QueryProtocolSpecific(driveIndex, NVME_DATA_TYPE_IDENTIFY, 1, 0, 4096);
     }
 
+    /// <summary>返回 4096 字节 Identify Namespace 数据(CNS=0,免提权);失败返回 null。
+    /// NSZE(命名空间大小)× 当前 LBA 格式 = 精确容量,是几何对齐值之外的非提权精确来源。</summary>
+    public static byte[]? QueryIdentifyNamespace(uint driveIndex)
+    {
+        return QueryProtocolSpecific(driveIndex, NVME_DATA_TYPE_IDENTIFY, 0, 0, 4096);
+    }
+
     private static byte[]? QueryProtocolSpecific(uint driveIndex, uint dataType, uint requestValue, uint subValue, uint dataLength)
     {
         const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x2D1400;

@@ -52,11 +52,12 @@ internal static class ScsiPassthrough
         if (h != InvalidHandle) CloseHandle(h);
     }
 
-    /// <summary>执行 PIO Data-In 直通,返回 dataLen 字节;3 次重试后仍失败返回 null。诊断走 stderr。</summary>
-    public static byte[]? Run(IntPtr h, byte[] cdb, int dataLen, string label)
+    /// <summary>执行 PIO Data-In 直通,返回 dataLen 字节;重试后仍失败返回 null。诊断走 stderr。
+    /// attempts:默认 3(身份/SMART,桥偶发忙);容量探测等轻量用途可传 1 避免无谓的退避等待。</summary>
+    public static byte[]? Run(IntPtr h, byte[] cdb, int dataLen, string label, int attempts = 3)
     {
         byte[]? data = null;
-        for (int attempt = 1; attempt <= 3 && data == null; attempt++)
+        for (int attempt = 1; attempt <= attempts && data == null; attempt++)
         {
             SPTD s = default;
             s.Length = (ushort)Marshal.SizeOf<SPTD>();
@@ -79,7 +80,7 @@ internal static class ScsiPassthrough
                 else
                 {
                     Console.Error.WriteLine($"{label}: 第 {attempt} 次 IOCTL 未成功(win32={werr} scsiStatus={s.ScsiStatus})");
-                    if (attempt < 3) Thread.Sleep(500);
+                    if (attempt < attempts) Thread.Sleep(500);
                 }
             }
             finally

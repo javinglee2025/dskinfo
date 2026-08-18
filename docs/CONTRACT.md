@@ -29,7 +29,7 @@
 | `interface_type` | string | — | Win32_DiskDrive.InterfaceType(`IDE`/`SCSI`/`USB` 等,常不可靠);直通独占形态(AOT)无此来源,为 `""`,以 `bus_type` 为准 |
 | `bus_type` | string | — | 物理总线(`NVMe`/`SATA`/`USB`/`RAID`/`SAS`/`File Backed Virtual` 等);MSFT_PhysicalDisk 优先,直通描述符兜底;获取失败为 `""` |
 | `media_type` | string | — | 介质类型(`HDD`/`SSD`/`Unspecified` 等);MSFT_PhysicalDisk 优先,直通形态按 NVMe→SSD / 寻道惩罚推断 |
-| `capacity_bytes` | integer | 字节 | 总容量;WMI 形态为精确值,直通独占形态(AOT)为几何对齐值(按柱面取整,略大于精确值,~1e-6 相对偏差) |
+| `capacity_bytes` | integer | 字节 | 总容量,设备上报值,四级回退:GET_LENGTH_INFO(需读权限)→ NVMe NSZE×LBA(免提权)→ ATA IDENTIFY 扇区(需管理员)→ WMI → 几何对齐近似(仅非提权且 WMI 缺席的 ATA/USB,略大 ~1e-6)。注意 WMI 的 Size 可能比设备真值略小 ~1e-6,直通精确值不被 WMI 覆盖 |
 | `health_status` | enum | — | `Good` \| `Warning` \| `Bad` \| `Unknown`,取多通道最差值 |
 | `temperature_celsius` | integer \| null | °C | 温度(15..120 视为有效) |
 | `power_on_hours` | integer \| null | 小时 | 通电时间(NVMe 为真实值;ATA 为属性 9 原始值,单位随厂商) |

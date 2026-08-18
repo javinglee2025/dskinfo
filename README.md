@@ -18,7 +18,9 @@ ps1 保持零依赖回退形态,本仓向下游提供原生性能与稳定接口
 身份:IOCTL_STORAGE_QUERY_PROPERTY 直通(免提权,0.2.0 起默认)
   ├─ \\.\PhysicalDriveN 枚举 + StorageDeviceProperty 描述符(型号/序列号/固件/总线)
   ├─ NVMe:Identify Controller 协议直通(真实型号/序列号/固件,非 NGUID 形态)
-  ├─ 容量:GET_LENGTH_INFO(精确)→ GET_DRIVE_GEOMETRY_EX(几何对齐,免提权兜底)
+  ├─ 容量:GET_LENGTH_INFO(设备真值,需读权限)→ NVMe Identify Namespace NSZE×LBA
+  │        (免提权,与几何值同源;实测 WMI 的 Size 反而略小 ~1e-6)→ ATA IDENTIFY
+  │        扇区数(需管理员)→ 几何对齐兜底(近似);WMI 仅补近似位,不覆盖直通精确值
   ├─ 介质:NVMe→SSD;其余按寻道惩罚(SeekPenalty)推断 HDD/SSD
   └─ WMI Win32_DiskDrive 交叉补充(InterfaceType/Status/PNPDeviceID/精确容量)+ 回退
   ├─ 虚拟盘短路(VHD/VMware 等无真实 SMART,提前返回友好提示)
@@ -113,8 +115,11 @@ dskinfo/
 - ✅ NVMe 原生健康日志 IOCTL 直通(免提权)、SAT 直通、smartctl 回退
 - ✅ 管理员实测(0.3.0):两形态逐盘一致;USB 桥盘 SAT 穿桥真实盘体 + ATA SMART 17 属性;
       VHD 虚拟盘判定 `is_virtual_disk=true`
-- ⚠️ AOT 形态通道取舍:`msft_reliability` 与 MSFT 序列号修正链不可用
-  (直通链已覆盖其余场景);容量为几何对齐值(偏差 ~1e-6)
+- ✅ 容量四级链(0.3.1):GET_LENGTH → NVMe NSZE → ATA IDENTIFY → 几何兜底,全为设备
+      上报值;实测 WMI 的 Size 比真值略小 ~1e-6,直通精确值不与 WMI 互相覆盖
+- ⚠️ AOT 形态通道取舍:msft_reliability 回退与 MSFT 序列号修正链不可用——前者仅在两条
+  SMART 直通都失败的盘(RAID 控制器等)上仍有意义,后者的作用(NVMe 真实序列号)已由
+  Identify Controller 直通等价覆盖;容量仅「非提权且 WMI 缺席的 ATA/USB」为几何近似(偏差 ~1e-6)
 
 ## 许可
 

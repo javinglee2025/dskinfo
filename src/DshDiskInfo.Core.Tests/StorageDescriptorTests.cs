@@ -145,4 +145,92 @@ public class NvmeIdentifyTests
     {
         Assert.Null(NvmeIdentify.Parse(new byte[71]));
     }
+
+    private static byte[] BuildNamespace(ulong nsze, byte flbas, params (int index, byte lbads)[] formats)
+    {
+        byte[] data = new byte[4096];
+        Array.Copy(BitConverter.GetBytes(nsze), 0, data, 0, 8);
+        data[26] = flbas;
+        foreach (var (index, lbads) in formats)
+            data[128 + index * 4 + 2] = lbads; // LBAF 项:元数据2 + LBADS1 + RP1
+        return data;
+    }
+
+    [Fact]
+    public void ParseNamespaceSize_512ByteFormat()
+    {
+        // 4096403297280 / 512 = 8000787690 扇区,FLBAS 格式 0 → LBAF[0].LBADS=9
+        var data = BuildNamespace(8_000_787_690UL, 0x00, (0, 9));
+        Assert.Equal(4_096_403_297_280L, NvmeIdentify.ParseNamespaceSize(data));
+    }
+
+    [Fact]
+    public void ParseNamespaceSize_4kFormatWithIndex()
+    {
+        // FLBAS 低 4 位选格式索引;格式 2 为 4K(LBADS=12)
+        var data = BuildNamespace(488_378_608UL, 0x02, (0, 9), (1, 9), (2, 12));
+        Assert.Equal(488_378_608UL * 4096, (ulong)NvmeIdentify.ParseNamespaceSize(data)!);
+    }
+
+    [Fact]
+    public void ParseNamespaceSize_InvalidInputs_ReturnNull()
+    {
+        Assert.Null(NvmeIdentify.ParseNamespaceSize(new byte[131]));      // 长度不足
+        Assert.Null(NvmeIdentify.ParseNamespaceSize(BuildNamespace(0, 0, (0, 9)))); // NSZE=0
+        Assert.Null(NvmeIdentify.ParseNamespaceSize(BuildNamespace(1000, 0, (0, 4)))); // LBADS<9
+        Assert.Null(NvmeIdentify.ParseNamespaceSize(BuildNamespace(1000, 0, (0, 20)))); // LBADS>16
+        Assert.Null(NvmeIdentify.ParseNamespaceSize(BuildNamespace(1000, 0x0F)));      // 格式 15 无 LBADS 条目区
+    }
+}
+
+public class AtaIdentifyTests
+{
+    private static byte[] BuildIdentify(ulong sectors48, uint sectors28, uint logicalSectorSize)
+    {
+        byte[] data = new byte[512];
+        Array.Copy(BitConverter.GetBytes(sectors48), 0, data, 200, 8);   // words 100-103
+        Array.Copy(BitConverter.GetBytes(sectors28), 0, data, 120, 4);   // words 60-61
+        Array.Copy(BitConverter.GetBytes(logicalSectorSize), 0, data, 234, 4); // words 117-118
+        return data;
+    }
+
+    [Fact]
+    public void ParseCapacity_48BitSectors_512Logical()
+    {
+        // 1,000,202,273,280 / 512 = 1,953,520,065 扇区
+        var data = BuildIdentify(1_953_520_065UL, 268_435_455, 0);
+        Assert.Equal(1_000_202_273_280L, AtaIdentify.ParseCapacity(data));
+    }
+
+    [Fact]
+    public void ParseCapacity_4kLogicalSector()
+    {
+        var data = BuildIdentify(1_000_000_000UL, 0, 4096);
+        Assert.Equal(4_096_000_000_000L, AtaIdentify.ParseCapacity(data));
+    }
+
+    [Fact]
+    public void ParseCapacity_28BitFallback_When48BitAbsent()
+    {
+        // 旧盘:words 100-103 为 0,words 60-61 为 28 位上限内值
+        var data = BuildIdentify(0, 625_142_447, 0);
+        Assert.Equal(625_142_447UL * 512, (ulong)AtaIdentify.ParseCapacity(data)!);
+    }
+
+    [Fact]
+    public void ParseCapacity_TakesLargerOfTwoSectorCounts()
+    {
+        // 48 位值应优先于 28 位(28 位对大盘饱和为 0x0FFFFFFF)
+        var data = BuildIdentify(3_907_029_168UL, 268_435_455, 0);
+        Assert.Equal(3_907_029_168UL * 512, (ulong)AtaIdentify.ParseCapacity(data)!);
+    }
+
+    [Fact]
+    public void ParseCapacity_InvalidLogicalSize_FallsBackTo512()
+    {
+        var data = BuildIdentify(1000, 0, 1000); // 非二次幂 → 视为缺席
+        Assert.Equal(512_000L, AtaIdentify.ParseCapacity(data));
+        Assert.Null(AtaIdentify.ParseCapacity(new byte[207]));  // 长度不足
+        Assert.Null(AtaIdentify.ParseCapacity(BuildIdentify(0, 0, 0))); // 无扇区数据
+    }
 }

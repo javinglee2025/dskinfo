@@ -60,7 +60,8 @@ public static class StorageQueryProbe
                     FirmwareRevision = fw,
                     InterfaceType = "",   // WMI 独有字段,直通形态留空(总线类型见 BusType)
                     MediaType = InferMediaType(h, desc?.BusType),
-                    Size = QueryLength(h),
+                    Size = QueryCapacity(h, i, desc?.BusType, out bool approx),
+                    CapacityIsApproximate = approx,
                     Status = "",          // WMI 独有字段
                     PnpDeviceId = "",     // WMI 独有字段(NVMe 判定/虚拟盘识别改由总线承担)
                     BusType = bus,
@@ -109,18 +110,62 @@ public static class StorageQueryProbe
         return StorageDescriptor.Parse(buf, (int)Math.Min(returned, size));
     }
 
-    /// <summary>容量:GET_LENGTH_INFO(精确,需读权限,非提权被拒 err5)→
-    /// GET_DRIVE_GEOMETRY_EX(几何对齐,免提权恒可用)兜底。</summary>
+    /// <summary>容量四级回退,前三级均为设备上报的精确值:
+    /// ① GET_LENGTH_INFO(需读权限,提权形态)→ ② NVMe Identify Namespace 的 NSZE×LBA(免提权;
+    /// 实测与几何值一致——disk.sys 几何本就由 NSZE 推导,WMI 的 Size 反而略小 ~1e-6)
+    /// → ③ ATA IDENTIFY DEVICE words 100-103(SAT 直通,需管理员)
+    /// → ④ GET_DRIVE_GEOMETRY_EX(几何对齐,免提权恒可用;仅此级为近似,置 approximate 标记)。</summary>
+    private static long QueryCapacity(IntPtr h, uint index, uint? busType, out bool approximate)
+    {
+        approximate = false;
+        long size = QueryLength(h);
+        if (size != 0) return size;
+
+        if (busType == 17) // NVMe
+        {
+            byte[]? ns = NvmeProbe.QueryIdentifyNamespace(index);
+            long? exact = ns == null ? null : NvmeIdentify.ParseNamespaceSize(ns);
+            if (exact is > 0) return exact.Value;
+        }
+        else
+        {
+            long? exact = QueryAtaIdentifyCapacity(index);
+            if (exact is > 0) return exact.Value;
+        }
+
+        approximate = true;
+        return QueryGeometrySize(h);
+    }
+
+    private static long? QueryAtaIdentifyCapacity(uint index)
+    {
+        IntPtr p = ScsiPassthrough.Open((int)index);
+        if (p == new IntPtr(-1)) return null; // 非管理员:打开即拒,快速失败不重试
+        try
+        {
+            byte[]? identify = ScsiPassthrough.Run(p, AtaCdb.IdentifyDevice(), 512, $"ATA 容量直通: PhysicalDrive{index}", attempts: 1);
+            return identify == null ? null : AtaIdentify.ParseCapacity(identify);
+        }
+        finally
+        {
+            ScsiPassthrough.Close(p);
+        }
+    }
+
     private static long QueryLength(IntPtr h)
     {
         const uint IOCTL_DISK_GET_LENGTH_INFO = 0x7405C;
         byte[] buf = new byte[8];
         if (DeviceIoControl(h, IOCTL_DISK_GET_LENGTH_INFO, Array.Empty<byte>(), 0, buf, 8, out uint returned, IntPtr.Zero) && returned >= 8)
             return BitConverter.ToInt64(buf, 0);
+        return 0;
+    }
 
+    private static long QueryGeometrySize(IntPtr h)
+    {
         const uint IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = 0x700A0;
         byte[] geo = new byte[4096];
-        if (DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, Array.Empty<byte>(), 0, geo, 4096, out returned, IntPtr.Zero))
+        if (DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, Array.Empty<byte>(), 0, geo, 4096, out uint returned, IntPtr.Zero))
             return StorageDescriptor.ParseGeometrySize(geo, (int)returned) ?? 0;
         return 0;
     }

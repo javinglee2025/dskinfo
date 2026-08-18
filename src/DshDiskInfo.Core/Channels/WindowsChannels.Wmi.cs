@@ -113,8 +113,10 @@ public sealed partial class WindowsChannels
             if (filled.InterfaceType.Length == 0) filled = filled with { InterfaceType = w.InterfaceType };
             if (filled.Status.Length == 0) filled = filled with { Status = w.Status };
             if (filled.PnpDeviceId.Length == 0) filled = filled with { PnpDeviceId = w.PnpDeviceId };
-            // WMI 容量为精确值,优先于直通形态的几何对齐兜底值
-            if (w.Size != 0) filled = filled with { Size = w.Size };
+            // 仅当直通落到几何兜底(近似)时用 WMI 值补充;精确直通值(NSZE/IDENTIFY)是设备
+            // 上报真值,WMI 的 Size 反而略小 ~1e-6,不应覆盖
+            if (filled.CapacityIsApproximate && w.Size != 0)
+                filled = filled with { Size = w.Size, CapacityIsApproximate = false };
             direct[i] = filled;
         }
     }
