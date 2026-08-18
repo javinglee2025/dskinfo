@@ -22,11 +22,16 @@ jobs:
       - name: Test
         run: dotnet test -c Release --no-build
 
-      - name: Publish NativeAOT
-        run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 /p:PublishAot=true -o publish
+      - name: Publish self-contained single-file (分发产物)
+        run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 
       - name: Smoke test (envelope schema_version)
         run: ./publish/dskinfo.exe | python -c "import json,sys; d=json.load(sys.stdin); assert d['schema_version']==1 and isinstance(d['disks'],list); print('disks:', len(d['disks']))"
+
+      # AOT 调研(非阻断):System.Management 在 AOT 运行时崩溃,详见 README「NativeAOT 调研结论」
+      - name: NativeAOT research build (known-broken, continue-on-error)
+        continue-on-error: true
+        run: dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 -p:PublishAot=true -o publish-aot
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

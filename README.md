@@ -52,18 +52,29 @@ dskinfo.exe -v
 本仓自带项目内 SDK(`.dotnet/`,不入库),避免系统级安装:
 
 ```powershell
-# 首次:安装 SDK 到 .dotnet(或用系统 SDK)
-dotnet-install 脚本安装 .NET 10 至 C:\dskinfo\.dotnet
-
 $env:DOTNET_ROOT = "C:\dskinfo\.dotnet"
 $env:PATH = "C:\dskinfo\.dotnet;$env:PATH"
 
 dotnet build -c Release
 dotnet test -c Release
-
-# NativeAOT 单文件(需要 VS 2022/2026 的 MSVC 工具链)
-dotnet publish src/DshDiskInfo.Cli -c Release -r win-x64 -o publish
 ```
+
+### 发布产物矩阵(v0.1 实测)
+
+| 形态 | 命令 | 体积 | 冷启动 | 状态 |
+|------|------|------|--------|------|
+| 框架依赖 | `dotnet build` | ~0.2MB | ~250ms | ✅ 需已装 .NET 10 |
+| **自包含单文件(分发用)** | `dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true` | ~74MB | ~1s | ✅ 零依赖 |
+| NativeAOT | `dotnet publish -r win-x64 -p:PublishAot=true` | 3.2MB | ~40ms | ⚠️ 见下 |
+
+### NativeAOT 调研结论(2026-08,.NET 10.0.11 / SDK 10.0.400)
+
+`System.Management`(WMI)与 NativeAOT **编译通过但运行时崩溃**:静态类型初始化器在 AOT
+二进制中抛异常(`A type initializer threw an exception`),Win32_DiskDrive 基础查询即失败;
+ILC 在构建期即给出 IL2104/IL3053 裁剪警告。启动 39ms / 3.2MB 的收益诱人,但 WMI 是身份
+通道的根基,**当前不可用**。解锁路径(阶段 3):身份查询改走 `IOCTL_STORAGE_QUERY_PROPERTY`
+(复用 NvmeProbe 的直通代码枚举设备接口),彻底去 WMI 后即可全量 AOT——届时本仓核心
+全部走原生直通,WMI 仅留作非 AOT 形态的兼容通道。
 
 ## 目录结构
 
@@ -81,11 +92,12 @@ dskinfo/
 
 ## 当前状态(v0.1.0)
 
-- ✅ 契约 v1(schema + 文档)、判定规则全套移植 + 单元测试
+- ✅ 契约 v1(schema + 文档)、判定规则全套移植 + 54 项单元测试全通过
 - ✅ NVMe 原生健康日志 IOCTL 直通(免提权)、SAT 直通、smartctl 回退
 - ✅ WMI 通道(Win32_DiskDrive / MSFT_PhysicalDisk / root\WMI ATA SMART)
-- ⚠️ MSFT 存储可靠性计数器经 WMI 方法调用(`GetStorageReliabilityCounter`),在部分环境可能不可用——失败自动回退,不阻断输出
-- ⚠️ NativeAOT × System.Management 兼容性为已知调研项,结论见 CI 与发布产物
+- ✅ 本机实测:与 dsh-hardware-info ps1 同机逐字段对比,3 盘(NVMe×2 + USB 桥)全部一致
+- ⚠️ MSFT 存储可靠性计数器经 WMI 方法调用(`GetStorageReliabilityCounter`),部分环境可能不可用——失败自动回退,不阻断输出
+- ⚠️ NativeAOT 被 System.Management 运行时兼容性阻断,结论与解锁路径见「构建」节
 
 ## 许可
 
